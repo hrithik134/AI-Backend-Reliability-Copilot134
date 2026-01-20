@@ -52,5 +52,3 @@ coverage/
 *.cache
 .cursor/
 
-# files
-phases.md

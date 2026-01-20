@@ -1,56 +1,52 @@
 """
-FastAPI application entry point for AI Backend Reliability Copilot.
+Minimal FastAPI application entry point for AI Backend Reliability Copilot.
+
+Phase 1.1 (Backend Skeleton) requirements:
+- Minimal FastAPI app
+- CORS configured for the frontend origin
+- Simple /health endpoint for verification
 """
 
-import os
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
-from dotenv import load_dotenv
 
-from app.api.routes import router
+from .agent import analyze_change
+from .config import get_frontend_origins
+from .models.change_request import ChangeRequest
+from .models.analysis_result import AnalysisResult
 
-# Load environment variables
-load_dotenv()
+# Application instance expected by:
+#   uvicorn app.main:app --reload
+app = FastAPI()
 
-# Create FastAPI application
-app = FastAPI(
-    title="AI Backend Reliability Copilot",
-    description="Analyze proposed backend changes before deployment",
-    version="1.0.0",
-)
-
-# Configure CORS
-ALLOWED_ORIGINS = os.getenv(
-    "ALLOWED_ORIGINS",
-    "http://localhost:3000,https://*.vercel.app"
-).split(",")
-
-# Clean up origins (remove whitespace)
-ALLOWED_ORIGINS = [origin.strip() for origin in ALLOWED_ORIGINS]
-
+# Configure CORS to allow the configured frontend origin and localhost:3000.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=ALLOWED_ORIGINS,
+    allow_origins=get_frontend_origins(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# Include API routes
-app.include_router(router, prefix="/api", tags=["analysis"])
-
 
 @app.get("/health")
-async def health_check():
-    """Health check endpoint."""
-    return {"status": "healthy"}
+async def health() -> dict[str, str]:
+    """
+    Health check endpoint used for deployment and uptime verification.
+
+    Returns a small JSON payload confirming the service is running.
+    """
+    return {"status": "ok"}
 
 
-@app.get("/")
-async def root():
-    """Root endpoint."""
-    return {
-        "message": "AI Backend Reliability Copilot API",
-        "version": "1.0.0",
-        "docs": "/docs",
-    }
+@app.post("/analyze-change", response_model=AnalysisResult)
+async def analyze_change_endpoint(request: ChangeRequest) -> AnalysisResult:
+    """Analyze a proposed backend change request using the AI agent."""
+
+    try:
+        result = await analyze_change(request.change_description)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+    return result
